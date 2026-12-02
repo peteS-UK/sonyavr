@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 import probatio
 from homeassistant import config_entries, core
@@ -10,6 +11,7 @@ from homeassistant.components.media_player import (
     MediaPlayerEntity,
 )
 from homeassistant.components.media_player.const import (
+    MediaPlayerDeviceClass,
     MediaPlayerEntityFeature,
     MediaPlayerState,
 )
@@ -59,7 +61,6 @@ SUPPORT_SONYAVR = (
     | MediaPlayerEntityFeature.SELECT_SOURCE
     | MediaPlayerEntityFeature.VOLUME_SET
     | MediaPlayerEntityFeature.SELECT_SOUND_MODE
-    | MediaPlayerEntityFeature.VOLUME_STEP
 )
 
 
@@ -116,6 +117,11 @@ async def _async_cancel_startup(task: asyncio.Task | None) -> None:
 class SonyAVRDevice(MediaPlayerEntity):
     # Representation of a Sony AVR
 
+    _attr_device_class = MediaPlayerDeviceClass.RECEIVER
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_supported_features = SUPPORT_SONYAVR
+
     def __init__(self, device, config_entry):
         self._device = device
         self._config_entry = config_entry
@@ -123,7 +129,6 @@ class SonyAVRDevice(MediaPlayerEntity):
         self._unique_id = "sonyavr_" + self._device.name.replace(" ", "_").replace(
             "-", "_"
         ).replace(":", "_")
-        self._device_class = "receiver"
         self._notifier_task: asyncio.Task | None = None
         self._ping_task: asyncio.Task | None = None
         self._startup_task: asyncio.Task | None = None
@@ -225,10 +230,6 @@ class SonyAVRDevice(MediaPlayerEntity):
             _LOGGER.exception("Error stopping ping watcher")
 
     @property
-    def should_poll(self):
-        return False
-
-    @property
     def icon(self):
         if self._device.state_service.power:
             return "mdi:audio-video"
@@ -239,10 +240,6 @@ class SonyAVRDevice(MediaPlayerEntity):
     def name(self):
         # return self._device.name
         return None
-
-    @property
-    def has_entity_name(self):
-        return True
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -269,10 +266,6 @@ class SonyAVRDevice(MediaPlayerEntity):
     def entity_id(self):
         return self._entity_id
 
-    @property
-    def device_class(self):
-        return self._device_class
-
     @entity_id.setter
     def entity_id(self, entity_id):
         self._entity_id = entity_id
@@ -287,11 +280,13 @@ class SonyAVRDevice(MediaPlayerEntity):
             return None
 
     @property
-    def source_list(self):
-        return display_list(
-            self._device.sources,
-            self._config_entry.options.get(CONF_SOURCES),
-            self._config_entry.options.get(CONF_SOURCE_NAMES),
+    def source_list(self) -> list[str]:
+        return list(
+            display_list(
+                self._device.sources,
+                self._config_entry.options.get(CONF_SOURCES),
+                self._config_entry.options.get(CONF_SOURCE_NAMES),
+            )
         )
 
     @property
@@ -301,33 +296,29 @@ class SonyAVRDevice(MediaPlayerEntity):
         )
 
     @property
-    def sound_mode_list(self):
+    def sound_mode_list(self) -> list[str]:
         visible = self._config_entry.options.get(CONF_SOUND_MODES)
         if not visible:
-            return self._device.modes
-        return tuple(m for m in self._device.modes if m in visible)
+            return list(self._device.modes)
+        return [m for m in self._device.modes if m in visible]
 
     @property
     def sound_mode(self):
         return self._device.mode
 
     @property
-    def supported_features(self) -> MediaPlayerEntityFeature:
-        return SUPPORT_SONYAVR
-
-    @property
-    def is_volume_muted(self):
+    def is_volume_muted(self) -> bool | None:
         return self._device.mute
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         _attributes = {}
 
         _attributes["volume"] = self._device.volume
         return _attributes
 
     @property
-    def volume_level(self):
+    def volume_level(self) -> float | None:
         if self._device.volume is None or self._device.volume_range == 0:
             # 	# device is muted or range isn't yet defined
             return 0.0
@@ -395,7 +386,7 @@ class SonyAVRZone(MediaPlayerEntity):
 
     _attr_has_entity_name = True
     _attr_should_poll = False
-    _attr_device_class = "receiver"
+    _attr_device_class = MediaPlayerDeviceClass.RECEIVER
     _attr_supported_features = SUPPORT_SONYAVR_ZONE
 
     def __init__(self, device, config_entry, zone):
@@ -444,22 +435,23 @@ class SonyAVRZone(MediaPlayerEntity):
         return MediaPlayerState.ON if self._state.power else MediaPlayerState.OFF
 
     @property
-    def source_list(self):
+    def source_list(self) -> list[str]:
         main = display_list(
             self._device.sources,
             self._config_entry.options.get(CONF_SOURCES),
             self._names,
         )
-        return (ZONE_FOLLOW_MAIN_NAME, *main)
+        return [ZONE_FOLLOW_MAIN_NAME, *main]
 
     @property
-    def source(self):
+    def source(self) -> str | None:
         source = self._state.source
         if source is None:
             return None
         if source == ZONE_FOLLOW_MAIN:
             return ZONE_FOLLOW_MAIN_NAME
-        return display_name(SOURCE_MENU_MAP.get(source, source), self._names)
+        mapped = SOURCE_MENU_MAP.get(source) or source
+        return display_name(mapped, self._names)
 
     @property
     def is_volume_muted(self):
